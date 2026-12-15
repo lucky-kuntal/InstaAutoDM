@@ -25,7 +25,7 @@ export async function generateAIReply(
   }
 
   const endpoint = resolveEndpoint(userBaseUrl)
-  const model = userModel || process.env.AI_MODEL || (process.env.GROQ_API_KEY ? "llama-3.1-8b-instant" : "gpt-4o-mini")
+  const model = userModel || process.env.AI_MODEL || (process.env.GROQ_API_KEY ? "qwen/qwen3.8-27b" : "gpt-4o-mini")
 
   const systemPrompt = aiContext?.trim()
     ? `You are replying to Instagram DMs on behalf of this account: ${aiContext.trim()}\n\nRules: max 1 sentence, casual Instagram tone, no hashtags, no emojis unless natural, never reveal you are AI. If you don't know something specific, say you'll get back to them.`

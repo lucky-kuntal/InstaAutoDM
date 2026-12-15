@@ -127,7 +127,7 @@ return <details className="mt-6 border-t border-border pt-4"><summary className=
                                 type="text"
                                 value={aiModel}
                                 onChange={e => setAiModel(e.target.value)}
-                                placeholder="llama-3.1-8b-instant  (Groq default)"
+                                placeholder="qwen/qwen3.8-27b  (Groq default)"
                                 className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring font-mono"
                             />
                         </div>
