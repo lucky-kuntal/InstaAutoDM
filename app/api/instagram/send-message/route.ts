@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     // Get user's access token
     const { data: user, error: userError } = await supabase
       .from("users")
-      .select("access_token, username, business_account_id")
+      .select("access_token, username, business_account_id:business_account_id::text, page_id")
       .eq("id", userId)
       .single()
 
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Instagram not connected" }, { status: 401 })
     }
 
-    const result = await sendTextDM(user.access_token, { id: recipientId }, message, undefined, user.business_account_id || userId)
+    const result = await sendTextDM(user.access_token, { id: recipientId }, message, undefined, user.page_id || user.business_account_id || userId)
     if (!result.ok) {
       if (result.error?.name === "TimeoutError") {
         return NextResponse.json({ error: "Instagram API request timed out" }, { status: 504 })

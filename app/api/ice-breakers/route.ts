@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
         if (insertError) throw insertError
 
         // 2. Sync to Instagram
-        const { data: user } = await supabase.from("users").select("access_token, business_account_id, page_id").eq("id", userId).single()
+        const { data: user } = await supabase.from("users").select("access_token, business_account_id:business_account_id::text, page_id").eq("id", userId).single()
 
         if (user && user.access_token && (user.business_account_id || user.page_id)) {
             // Construct IG Payload
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
             // Actually, keeping it simple: We set them on IG. When user clicks, we get a Postback.
             // We need to know which response to send. 
 
-            const accountNode = getAccountNode(user.access_token, user.business_account_id || user.page_id || userId)
+            const accountNode = getAccountNode(user.access_token, user.page_id || user.business_account_id || userId)
             const response = await fetch(
                 `${getGraphBaseUrl(user.access_token)}/${accountNode}/messenger_profile?access_token=${encodeURIComponent(user.access_token)}`,
                 {

@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
         // 1. Get User Access Token
         const { data: user, error: userError } = await supabase
             .from("users")
-            .select("access_token, username, business_account_id")
+            .select("access_token, username, business_account_id:business_account_id::text, page_id")
             .eq("id", userId)
             .single()
 
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
         }
 
         // 3. Send to Instagram
-        const accountNode = getAccountNode(user.access_token, user.business_account_id || userId)
+        const accountNode = getAccountNode(user.access_token, user.page_id || user.business_account_id || userId)
         const res = await fetch(
             `${getGraphBaseUrl(user.access_token)}/${accountNode}/messages?access_token=${encodeURIComponent(user.access_token)}`,
             {

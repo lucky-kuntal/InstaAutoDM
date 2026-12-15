@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
 
     const { data: user, error: userError } = await supabase
       .from("users")
-      .select("access_token, business_account_id")
+      .select("access_token, business_account_id:business_account_id::text, page_id")
       .eq("id", userId)
       .single()
 
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Instagram not connected" }, { status: 401 })
     }
 
-    const accountNode = getAccountNode(user.access_token, user.business_account_id || userId)
+    const accountNode = getAccountNode(user.access_token, user.page_id || user.business_account_id || userId)
     const url = new URL(`${getGraphBaseUrl(user.access_token)}/${accountNode}/media`)
     url.searchParams.set("fields", "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp")
     url.searchParams.set("limit", "24")
