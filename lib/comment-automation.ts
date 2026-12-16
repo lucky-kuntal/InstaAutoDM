@@ -55,6 +55,8 @@ async function deliverOnce(
 
   const result = await send()
   const code = result.error?.code
+  const subcode = result.error?.error_subcode
+  const detail = typeof result.error?.message === "string" ? result.error.message.slice(0, 180) : undefined
   if (!result.ok && (result.status === 429 || [4, 17, 32, 613].includes(code))) {
     const { error } = await db.from("webhook_events").delete().eq("id", id)
     if (error) throw error
@@ -63,7 +65,15 @@ async function deliverOnce(
 
   // Ambiguous delivery is left claimed so a retry cannot post a second reply.
   const state = result.ok ? "sent" : result.status && result.status < 500 ? "rejected" : "uncertain"
-  const { error } = await db.from("webhook_events").update({ data: { ...event, state, code } }).eq("id", id)
+  const { error } = await db.from("webhook_events").update({
+    data: {
+      ...event,
+      state,
+      ...(code !== undefined ? { code } : {}),
+      ...(subcode !== undefined ? { subcode } : {}),
+      ...(detail ? { detail } : {}),
+    },
+  }).eq("id", id)
   if (error) throw error
   return state
 }
@@ -84,13 +94,20 @@ export async function deliverCommentAutomation(
   if (replyMode !== "public_only") {
     result.private = await deliverOnce(db, owner.id, rule.id, comment.id, "private", async () => {
       const recipient = { comment_id: comment.id }
+      let verifiedFollower = false
       if (content.check_follow === true) {
         const follow = comment.from?.id && await verifyFollowStatus(comment.from.id, owner.access_token)
         if (!follow || follow.follows === false || follow.error === "auth") {
           return sendFollowGate(owner.access_token, recipient, content, { username: owner.username, ruleId: rule.id }, false, accountId)
         }
+        verifiedFollower = follow.follows === true
       }
-      return sendAutomationResponse(owner.access_token, recipient, content, { skipTyping: true, skipDelay: options.recovering, accountId })
+      return sendAutomationResponse(owner.access_token, recipient, content, {
+        skipTyping: true,
+        skipDelay: options.recovering,
+        accountId,
+        verifiedFollower,
+      })
     })
   }
   if (!options.privateOnly && replyMode !== "dm_only" && (replyMode === "public_only" || result.private === "sent")) {
