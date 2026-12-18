@@ -1131,7 +1131,7 @@ export function CreateRuleForm({
                 <ToggleRow
                   icon={<Lock className="size-4" />}
                   title="Require Follow before unlocking content"
-                  sub="Non-followers get a native Quick Reply chip first, then unlock full buttons after tapping I Followed."
+                  sub="Sends an interactive Follow + I Followed card first, and unlocks your material buttons once verified."
                   on={checkFollow}
                   onToggle={() => setCheckFollow(!checkFollow)}
                 />
@@ -1361,16 +1361,19 @@ export function CreateRuleForm({
                   </div>
 
                   {checkFollow && replyMode !== "public_only" && (
-                    <div className="space-y-1.5">
-                      <div className="flex justify-end">
-                        <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-zinc-900 border border-white/10 px-3 py-2 text-[10px] text-zinc-200">
+                    <div className="flex justify-end">
+                      <div className="w-56 overflow-hidden rounded-2xl border border-white/15 bg-zinc-900">
+                        <div className="whitespace-pre-wrap break-words px-3 py-2 text-[10px] text-zinc-200">
                           {(gateText || `Follow @${ownerHandle} to unlock!`).replaceAll("{username}", ownerHandle)}
                         </div>
-                      </div>
-                      <div className="flex justify-end">
-                        <span className="rounded-full border border-[#3797f0] px-2.5 py-0.5 text-[10px] font-semibold text-[#3797f0]">
+                        {gateShowLink && (
+                          <div className="border-t border-white/10 py-1.5 text-center text-[10px] font-semibold text-[#3797f0]">
+                            {gateLinkLabel || "Follow"}
+                          </div>
+                        )}
+                        <div className="border-t border-white/10 py-1.5 text-center text-[10px] font-semibold text-[#3797f0]">
                           {gateButtonLabel || "I Followed! ✅"}
-                        </span>
+                        </div>
                       </div>
                     </div>
                   )}

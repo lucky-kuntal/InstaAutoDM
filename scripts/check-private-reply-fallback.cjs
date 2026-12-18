@@ -51,7 +51,7 @@ async function run() {
     return nextMock('send', parsedUrl, body)
   }
 
-  // 1. Cold comment with check_follow + gate_text without @handle must use text + quick_replies (never button/generic template)
+  // 1. Cold comment with check_follow + gate_text sends interactive button template first (real Follow + I Followed buttons)
   {
     const { db, events } = makeDb(owner)
     calls.length = 0
@@ -63,7 +63,7 @@ async function run() {
       id: 'rule-gate',
       response_content: {
         check_follow: true,
-        gate_text: 'Please follow first, then tap below!',
+        gate_text: 'Please follow @studyy.wallah first, then tap below!',
         reply_mode: 'both',
         public_replies: ['Sent!'],
       },
@@ -73,9 +73,8 @@ async function run() {
     assert.equal(res.public, 'sent')
     assert.equal(calls.length, 2)
     assert.equal(calls[0].body.recipient.comment_id, 'c1')
-    assert.ok(calls[0].body.message.text.includes('@studyy.wallah'), 'should include tappable @username handle')
-    assert.equal(calls[0].body.message.attachment, undefined, 'must NOT send rich template on initial comment_id gate')
-    assert.equal(calls[0].body.message.quick_replies[0].payload, 'UNLOCK_CONTENT_rule-gate')
+    assert.equal(calls[0].body.message.attachment.payload.template_type, 'button')
+    assert.equal(calls[0].body.message.attachment.payload.buttons.length, 2)
     assert.equal(events.size, 2)
   }
 
@@ -102,7 +101,7 @@ async function run() {
     assert.ok(stored.data.detail.includes('2534025') === false && stored.data.detail.includes('private reply'))
   }
 
-  // 3. Quick reply code 100 (non-2534025) falls back cleanly to plain text
+  // 3. Button/Card template failure (code 2 / 100 non-2534025) falls back seamlessly through generic card -> quick reply -> plain text
   {
     const { db } = makeDb(owner)
     calls.length = 0
@@ -110,21 +109,24 @@ async function run() {
     nextMock = (kind) => {
       if (kind === 'follow') return { ok: false, status: 403, json: async () => ({ error: { code: 230 } }) }
       attempt++
-      if (attempt === 1) return { ok: false, status: 400, json: async () => ({ error: { code: 100, message: 'Quick reply rejected' } }) }
+      if (attempt <= 3) return { ok: false, status: 400, json: async () => ({ error: { code: 100, message: 'Template/QR rejected' } }) }
       return { ok: true, status: 200, json: async () => ({ message_id: 'dm_plain' }) }
     }
     const rule = { id: 'rule-qr', response_content: { check_follow: true, gate_text: 'Follow @studyy.wallah', reply_mode: 'dm_only' } }
     const res = await deliverCommentAutomation(db, owner, rule, { id: 'c3', text: 'notes', from: { id: '999' } })
     assert.equal(res.private, 'sent')
-    assert.equal(calls.length, 2)
-    assert.equal(calls[1].body.message.quick_replies, undefined)
+    assert.equal(calls.length, 4)
+    assert.equal(calls[0].body.message.attachment.payload.template_type, 'button')
+    assert.equal(calls[1].body.message.attachment.payload.template_type, 'generic')
+    assert.equal(calls[2].body.message.quick_replies[0].payload, 'UNLOCK_CONTENT_rule-qr')
+    assert.equal(calls[3].body.message.quick_replies, undefined)
   }
 
-  // 4. Cold comment with check_follow: false and text_buttons delivers formatted clickable URL text on comment_id
+  // 4. Cold comment with check_follow: false and text_buttons sends button template first (real CTA button in bubble)
   {
     const { db } = makeDb(owner)
     calls.length = 0
-    nextMock = () => ({ ok: true, status: 200, json: async () => ({ message_id: 'dm_text_url' }) })
+    nextMock = () => ({ ok: true, status: 200, json: async () => ({ message_id: 'dm_text_btn' }) })
     const rule = {
       id: 'rule-cold-url',
       response_content: {
@@ -139,8 +141,8 @@ async function run() {
     const res = await deliverCommentAutomation(db, owner, rule, { id: 'c4', text: 'pdf', from: { id: '888' } })
     assert.equal(res.private, 'sent')
     assert.equal(calls.length, 1)
-    assert.equal(calls[0].body.message.attachment, undefined)
-    assert.ok(calls[0].body.message.text.includes('https://example.com/pdf'))
+    assert.equal(calls[0].body.message.attachment.payload.template_type, 'button')
+    assert.equal(calls[0].body.message.attachment.payload.buttons[0].url, 'https://example.com/pdf')
   }
 
   // 5. Active 24h DM window (recipient.id) sends button template, falls back generic_template -> text on template errors

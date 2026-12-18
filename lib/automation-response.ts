@@ -90,19 +90,6 @@ export async function sendFollowGate(
     showLink: content.gate_show_follow_link,
   })
 
-  // Initial comment private replies (recipient.comment_id) allow only one attempt: rich templates with
-  // web_url buttons to cold/non-follower accounts frequently fail with Graph code 2 / subcode 1545133
-  // and consume the comment's single reply allowance. Quick replies are natively supported on Private Replies.
-  if (recipient.comment_id && !recipient.id) {
-    const basePrompt = text || card.subtitle || `Follow @${params.username} to unlock this content!`
-    const needsHandle = content.gate_show_follow_link !== false
-      && !basePrompt.toLowerCase().includes(`@${params.username.toLowerCase()}`)
-    const prompt = needsHandle ? `${basePrompt}\n\n👉 @${params.username}` : basePrompt
-    const unlockBtn = card.buttons.find((b) => b.type === "postback" && b.payload)
-    const quickReplies = unlockBtn?.payload ? [{ title: unlockBtn.title, payload: unlockBtn.payload }] : undefined
-    return sendTextWithQuickReplyFallback(token, recipient, prompt.slice(0, 1000), quickReplies, accountId)
-  }
-
   if (text) {
     const result = await sendButtonDM(token, recipient, text, card.buttons, accountId)
     if (result.ok || isUnrecoverablePrivateReplyError(result)) return result
@@ -139,10 +126,6 @@ export async function sendAutomationResponse(
         .map((q: any) => ({ title: q.title, payload: q.payload || `QR_${q.title.toUpperCase().replace(/\s+/g, "_")}` }))
     : undefined
 
-  // Cold comment private replies (unverified follower or check_follow disabled) avoid rich templates
-  // so Graph API error code 2 / 1545133 never burns the single-use comment reply slot.
-  const isColdCommentReply = Boolean(recipient.comment_id && !recipient.id && !opts.verifiedFollower)
-
   let result: SendResult
   if (content.media?.url) {
     result = await sendMediaDM(token, recipient, content.media.type || "image", content.media.url, opts.accountId)
@@ -154,32 +137,24 @@ export async function sendAutomationResponse(
   } else if (typeof content.text_buttons?.text === "string") {
     const { text, buttons } = content.text_buttons
     const validButtons: IGButton[] = Array.isArray(buttons) ? buttons : []
-    if (validButtons.length && !isColdCommentReply) {
+    if (validButtons.length) {
       result = await sendButtonDM(token, recipient, text, validButtons, opts.accountId)
       if (!result.ok && !isUnrecoverablePrivateReplyError(result)) {
-        if (text.trim().length <= 160) {
-          result = await sendCardDM(token, recipient, { ...splitCardText(text), buttons: validButtons }, opts.accountId)
-        }
+        result = await sendCardDM(token, recipient, { ...splitCardText(text), buttons: validButtons }, opts.accountId)
         if (!result.ok && !isUnrecoverablePrivateReplyError(result)) {
           const formatted = formatInteractiveAsText(text, validButtons, quickReplies)
           result = await sendTextWithQuickReplyFallback(token, recipient, formatted.text, formatted.quickReplies, opts.accountId)
         }
       }
     } else {
-      const formatted = formatInteractiveAsText(text, validButtons, quickReplies)
-      result = await sendTextWithQuickReplyFallback(token, recipient, formatted.text, formatted.quickReplies, opts.accountId)
+      result = await sendTextWithQuickReplyFallback(token, recipient, text, quickReplies, opts.accountId)
     }
   } else if (content.card) {
     const cardText = [content.card.title, content.card.subtitle].filter(Boolean).join("\n")
-    if (isColdCommentReply) {
+    result = await sendCardDM(token, recipient, content.card, opts.accountId)
+    if (!result.ok && !isUnrecoverablePrivateReplyError(result)) {
       const formatted = formatInteractiveAsText(cardText, content.card.buttons, quickReplies)
       result = await sendTextWithQuickReplyFallback(token, recipient, formatted.text, formatted.quickReplies, opts.accountId)
-    } else {
-      result = await sendCardDM(token, recipient, content.card, opts.accountId)
-      if (!result.ok && !isUnrecoverablePrivateReplyError(result)) {
-        const formatted = formatInteractiveAsText(cardText, content.card.buttons, quickReplies)
-        result = await sendTextWithQuickReplyFallback(token, recipient, formatted.text, formatted.quickReplies, opts.accountId)
-      }
     }
   } else if (content.message) {
     result = await sendTextWithQuickReplyFallback(token, recipient, content.message, quickReplies, opts.accountId)
