@@ -1,12 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getSupabaseServerClient } from "@/lib/supabase-server"
+import { requireOwnerSession } from "@/lib/owner-auth"
 
 export async function GET(request: NextRequest) {
     try {
-        const userId = request.nextUrl.searchParams.get("userId")
-        if (!userId) return NextResponse.json({ error: "Missing userId" }, { status: 400 })
-
-        const supabase = await getSupabaseServerClient()
+        const auth = await requireOwnerSession(request, request.nextUrl.searchParams.get("userId"))
+        if (!auth.ok) return auth.response
+        const { userId, supabase } = auth
 
         // Fetch conversations sorted by last message
         const { data: conversations, error } = await supabase

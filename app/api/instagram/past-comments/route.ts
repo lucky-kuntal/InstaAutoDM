@@ -1,16 +1,21 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { automationPostIds } from "@/lib/automation-posts"
-import { parseContent } from "@/lib/automation-matching"
+import { isRecoverableCommentRule, parseContent } from "@/lib/automation-matching"
 import { COMMENT_OWNER_FIELDS, deliverCommentAutomation, getCommentDeliveries } from "@/lib/comment-automation"
 import { findRecoveryComments, getCommentAutomations } from "@/lib/comment-recovery"
 import { getInstagramSession } from "@/lib/instagram-session"
+import { configuredOwnerIds } from "@/lib/owner-auth"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 
 async function loadComments(userId: string, ruleId: unknown, postId: unknown) {
   if (typeof ruleId !== "string" || typeof postId !== "string" || !/^\d{1,32}$/.test(postId)) return null
   const db = await getSupabaseServerClient()
   const rules = await getCommentAutomations(db, userId)
-  const rule = rules.find((rule) => rule.id === ruleId && rule.trigger_type === "keyword" && automationPostIds(rule.specific_media_id).includes(postId))
+  const rule = rules.find((candidate) => {
+    if (candidate.id !== ruleId || !isRecoverableCommentRule(candidate)) return false
+    const postIds = automationPostIds(candidate.specific_media_id)
+    return postIds.length === 0 || postIds.includes(postId)
+  })
   if (!rule || parseContent(rule.response_content).reply_mode === "public_only") return null
   const { data: owner, error } = await db.from("users").select(COMMENT_OWNER_FIELDS).eq("id", userId).single()
   if (error) throw error
@@ -25,17 +30,42 @@ function unauthorized() {
   return NextResponse.json({ error: "Sign in to Instagram again to review comments." }, { status: 401 })
 }
 
+function ensureConfiguredOwner(userId: string) {
+  const configured = configuredOwnerIds()
+  return configured.length === 0 || configured.includes(userId)
+}
+
 export async function GET(request: NextRequest) {
   const userId = getInstagramSession(request)
   if (!userId) return unauthorized()
+  if (!ensureConfiguredOwner(userId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 })
   try {
     const context = await loadComments(userId, request.nextUrl.searchParams.get("ruleId"), request.nextUrl.searchParams.get("postId"))
-    if (!context) return NextResponse.json({ error: "Active keyword automation or post not found." }, { status: 404 })
+    if (!context) return NextResponse.json({ error: "Active comment automation or post not found." }, { status: 404 })
     const deliveries = await getCommentDeliveries(context.db, userId, context.comments.map((comment) => comment.id))
     return NextResponse.json({
       comments: context.comments.filter((comment) => !deliveries.get(comment.id)?.private).map((comment) => ({
         id: comment.id, text: comment.text, username: comment.username || comment.from?.username, timestamp: comment.timestamp,
       })),
+      failedComments: context.comments
+        .filter((comment) => {
+          const d = deliveries.get(comment.id)
+          return d?.private === "rejected" || d?.private === "uncertain"
+        })
+        .map((comment) => {
+          const d = deliveries.get(comment.id)
+          return {
+            id: comment.id,
+            text: comment.text,
+            username: comment.username || comment.from?.username,
+            timestamp: comment.timestamp,
+            privateState: d?.private,
+            publicState: d?.public,
+            errorCode: d?.privateCode,
+            errorSubcode: d?.privateSubcode,
+            errorDetail: d?.privateDetail,
+          }
+        }),
     })
   } catch (error) {
     console.error("[past-comments] Could not load comments", error)
@@ -46,6 +76,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const userId = getInstagramSession(request)
   if (!userId) return unauthorized()
+  if (!ensureConfiguredOwner(userId)) return NextResponse.json({ error: "Forbidden." }, { status: 403 })
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     return NextResponse.json({ error: "Expected a JSON request." }, { status: 415 })
   }

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { setInstagramSession } from "@/lib/instagram-session"
+import { canRegisterOAuthAccount } from "@/lib/owner-auth"
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams
@@ -104,16 +105,6 @@ export async function POST(request: NextRequest) {
       businessAccountId = loginUserId
       username = igAccount.username || `user_${loginUserId}`
       profilePic = igAccount.profile_picture_url || null
-
-      // Subscribe the IG account to webhooks (best-effort)
-      try {
-        await fetch(
-          `https://graph.facebook.com/v24.0/${encodeURIComponent(businessAccountId)}/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,message_reactions&access_token=${encodeURIComponent(accessToken)}`,
-          { method: "POST" },
-        )
-      } catch (e) {
-        console.warn("[v0] subscribed_apps failed:", e)
-      }
     } else {
       // Legacy Instagram API with Instagram Login
       const tokenParams = new URLSearchParams({
@@ -174,8 +165,26 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 6. Save/Update User
+    // 6. Enforce personal-owner lockdown BEFORE persisting tokens or subscribing webhooks
     const supabase = await getSupabaseServerClient()
+    if (!(await canRegisterOAuthAccount(supabase, loginUserId))) {
+      console.warn(`[oauth] Blocked unauthorized login attempt from IG account ${loginUserId} (@${username})`)
+      return NextResponse.json(
+        { error: "Access denied: this workspace is locked to its personal owner account." },
+        { status: 403 },
+      )
+    }
+
+    if (configId && businessAccountId) {
+      try {
+        await fetch(
+          `https://graph.facebook.com/v24.0/${encodeURIComponent(businessAccountId)}/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,message_reactions&access_token=${encodeURIComponent(accessToken)}`,
+          { method: "POST" },
+        )
+      } catch (e) {
+        console.warn("[v0] subscribed_apps failed:", e)
+      }
+    }
 
     const updates: any = {
       username,

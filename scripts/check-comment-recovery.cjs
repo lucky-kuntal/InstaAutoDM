@@ -50,7 +50,7 @@ function mockDatabase() {
     }
     return query
   } }
-  return { db, events }
+  return { db, events, rules }
 }
 
 const nextResponse = { json: (data, options) => ({ data, status: options?.status || 200 }) }
@@ -64,7 +64,7 @@ const request = (method, token, body, params = '', authorization = '') => ({
 async function run() {
   process.env.INSTAGRAM_APP_SECRET = 'instagram-test-secret'
   process.env.CRON_SECRET = 'cron-test-secret'
-  const { db, events } = mockDatabase()
+  const { db, events, rules } = mockDatabase()
   const load = loadTypeScript({
     'next/server': { NextResponse: nextResponse },
     '@/lib/supabase-server': { getSupabaseServerClient: async () => db },
@@ -75,7 +75,7 @@ async function run() {
   const { matchCommentAutomation, matchStoryAutomation } = load('lib/automation-matching.ts')
   const { setInstagramSession, getInstagramSession } = load('lib/instagram-session.ts')
   const { deliverCommentAutomation } = load('lib/comment-automation.ts')
-  const { findRecoveryComments } = load('lib/comment-recovery.ts')
+  const { findRecoveryComments, getRecoveryPosts } = load('lib/comment-recovery.ts')
   const past = load('app/api/instagram/past-comments/route.ts')
   const cron = load('app/api/cron/sweep-comments/route.ts')
   const webhook = load('app/api/instagram/webhook/route.ts')
@@ -84,8 +84,13 @@ async function run() {
   assert.equal(parseAutomationPosts('11, 12, 11'), '11,12')
   assert.throws(() => parseAutomationPosts('11,https://example.com'))
   const globalRule = { ...baseRule, id: 'global', specific_media_id: null }
-  for (const id of ['11', '12']) assert.equal(matchCommentAutomation([globalRule, baseRule], id, 'price'), baseRule)
+  const replyAllScoped = { ...baseRule, id: 'scoped-all', trigger_type: 'reply_all', trigger_value: 'ALL_COMMENTS', specific_media_id: '11' }
+  for (const id of ['11', '12']) assert.equal(matchCommentAutomation([replyAllScoped, globalRule, baseRule], id, 'price'), baseRule)
+  assert.equal(matchCommentAutomation([replyAllScoped, globalRule, baseRule], '11', '🔥🔥 kaise ho'), replyAllScoped)
   assert.equal(matchCommentAutomation([globalRule, baseRule], '13', 'price'), globalRule)
+  const { keywordMatches } = load('lib/automation-matching.ts')
+  assert.equal(keywordMatches('🔥', 'Great video 🔥'), true)
+  assert.equal(keywordMatches('नोट्स', 'मुझे नोट्स चाहिए'), true)
 
   const reactionRule = { ...baseRule, trigger_source: 'story', trigger_type: 'reaction', trigger_value: '❤️', specific_media_id: '7' }
   const replyRule = { ...reactionRule, trigger_type: 'reply', trigger_value: 'details', specific_media_id: null }
@@ -168,7 +173,17 @@ async function run() {
   assert.equal((await testReply('202')).private, 'uncertain')
   assert.equal(sends.filter((send) => send.recipient?.comment_id === '202').length, 1)
 
-  console.log('PASS: multi-post rules, story event matching, signed recovery, comment windows, concurrent delivery and safe retries')
+  // Verify reply_all rule works seamlessly across recovery & past-comments API
+  const replyAllPosts = await getRecoveryPosts(owner, [replyAllScoped])
+  assert.deepEqual(replyAllPosts, ['11'])
+  const replyAllMatches = await findRecoveryComments(owner, [replyAllScoped], '11', { historical: true })
+  assert.ok(replyAllMatches.some(({ comment }) => comment.id === '106' && comment.text === 'pricing'))
+  rules.push({ ...replyAllScoped, user_id: owner.id })
+  const allPreview = await past.GET(request('GET', token, null, 'ruleId=scoped-all&postId=11'))
+  assert.equal(allPreview.status, 200)
+  assert.ok(allPreview.data.comments.some((comment) => comment.id === '106'))
+
+  console.log('PASS: multi-post rules, reply_all matching & recovery, story event matching, signed recovery, comment windows, concurrent delivery and safe retries')
 }
 
 run().catch((error) => { console.error(error); process.exitCode = 1 })

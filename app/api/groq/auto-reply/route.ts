@@ -1,11 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getSupabaseServerClient } from "@/lib/supabase-server"
+import { requireOwnerSession } from "@/lib/owner-auth"
 
 export async function GET(request: NextRequest) {
-  const userId = request.nextUrl.searchParams.get("userId")
-  if (!userId) return NextResponse.json({ error: "userId required" }, { status: 400 })
-
-  const supabase = await getSupabaseServerClient()
+  const auth = await requireOwnerSession(request, request.nextUrl.searchParams.get("userId"))
+  if (!auth.ok) return auth.response
+  const { userId, supabase } = auth
   const { data, error } = await supabase
     .from("users")
     .select("groq_auto_reply_enabled, ai_context, groq_api_key, ai_base_url, ai_model")
@@ -23,11 +22,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const body = await request.json()
-  const { userId, enabled, ai_context, groq_api_key, ai_base_url, ai_model } = body
-  if (!userId) return NextResponse.json({ error: "userId required" }, { status: 400 })
-
-  const supabase = await getSupabaseServerClient()
+  const body = await request.json().catch(() => null)
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
+  }
+  const { userId: rawUserId, enabled, ai_context, groq_api_key, ai_base_url, ai_model } = body
+  const auth = await requireOwnerSession(request, typeof rawUserId === "string" ? rawUserId : undefined)
+  if (!auth.ok) return auth.response
+  const { userId, supabase } = auth
   const update: Record<string, unknown> = {}
   if (typeof enabled === "boolean") update.groq_auto_reply_enabled = enabled
   if (typeof ai_context === "string") update.ai_context = ai_context

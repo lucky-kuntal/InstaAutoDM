@@ -64,6 +64,8 @@ export interface BuildContentInput {
   reply_mode?: "both" | "dm_only" | "public_only"
   public_replies?: string[]
   include_replies?: boolean
+  fallback_public_reply?: boolean
+  dm_failed_reply?: string
   check_follow?: boolean
   gate_text?: string
   not_follow_text?: string
@@ -100,6 +102,12 @@ export function buildResponseContent(input: BuildContentInput): ResponseContent 
     const cleanPublicReplies = (input.public_replies || []).map((r) => r.trim()).filter(Boolean)
     if (cleanPublicReplies.length > 0) content.public_replies = cleanPublicReplies
     if (input.include_replies === true) content.include_replies = true
+    if (content.reply_mode !== "public_only") {
+      content.fallback_public_reply = input.fallback_public_reply !== false
+      if (content.fallback_public_reply && input.dm_failed_reply?.trim()) {
+        content.dm_failed_reply = input.dm_failed_reply.trim().slice(0, 640)
+      }
+    }
   }
 
   if (content.reply_mode === "public_only") {
@@ -219,14 +227,17 @@ export async function createAutomationForUser(supabase: SupabaseClient, input: C
   }
   const name = input.name?.trim()
   if (!name) throw new Error("Automation name is required")
-  if (!input.trigger_value?.trim()) throw new Error("Trigger value or keyword is required")
+  const triggerType = input.trigger_type || "keyword"
+  const rawTrigger = triggerType === "reply_all" ? (input.trigger_value?.trim() || "ALL_COMMENTS") : input.trigger_value?.trim()
+  if (!rawTrigger) throw new Error("Trigger value or keyword is required")
 
   const postIds = parseAutomationPosts(input.specific_media_id ?? null)
-  const triggerType = input.trigger_type || "keyword"
   const finalTriggerValue =
     triggerType === "postback"
       ? `PAYLOAD_${Date.now()}_${Math.random().toString(36).substring(7)}`
-      : input.trigger_value.trim().toLowerCase()
+      : triggerType === "reply_all"
+        ? "ALL_COMMENTS"
+        : rawTrigger.toLowerCase()
 
   const { data, error } = await supabase
     .from("automations")
@@ -272,7 +283,9 @@ export async function updateAutomationForUser(
   if (patch.name !== undefined) updateData.name = patch.name.trim()
   if (patch.trigger_source !== undefined) updateData.trigger_source = patch.trigger_source
   if (patch.trigger_type !== undefined) updateData.trigger_type = patch.trigger_type
-  if (patch.trigger_value !== undefined) updateData.trigger_value = patch.trigger_value.trim().toLowerCase()
+  if (patch.trigger_value !== undefined) {
+    updateData.trigger_value = patch.trigger_type === "reply_all" ? "ALL_COMMENTS" : patch.trigger_value.trim().toLowerCase()
+  }
   if (patch.content !== undefined) updateData.response_content = patch.content
   if (patch.specific_media_id !== undefined) updateData.specific_media_id = parseAutomationPosts(patch.specific_media_id)
   if (typeof patch.is_active === "boolean") updateData.is_active = patch.is_active

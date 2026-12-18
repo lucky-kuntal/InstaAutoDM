@@ -91,7 +91,7 @@ async function run() {
         json: async () => ({ error: { code: 100, error_subcode: 2534025, message: 'The comment is invalid for a private reply' } }),
       }
     }
-    const rule = { id: 'rule-consumed', response_content: { check_follow: true, gate_text: 'Follow @studyy.wallah', reply_mode: 'both' } }
+    const rule = { id: 'rule-consumed', response_content: { check_follow: true, gate_text: 'Follow @studyy.wallah', reply_mode: 'both', fallback_public_reply: false } }
     const res = await deliverCommentAutomation(db, owner, rule, { id: 'c2', text: 'notes', from: { id: '999' } })
     assert.equal(res.private, 'rejected')
     assert.equal(res.public, undefined)
@@ -181,7 +181,83 @@ async function run() {
     assert.equal(calls[1].body.message.attachment.payload.template_type, 'generic')
   }
 
-  console.log('PASS: private reply quick-replies, non-retry on 2534025, error telemetry, and template fallbacks')
+  // 7. When private DM is blocked by recipient privacy (code 200, non-5258005), post public fallback warning reply with {username}
+  {
+    const { db, events } = makeDb(owner)
+    calls.length = 0
+    nextMock = (kind) => {
+      if (kind === 'follow') return { ok: false, status: 403, json: async () => ({ error: { code: 230 } }) }
+      if (calls[calls.length - 1].url.endsWith('/messages')) {
+        return { ok: false, status: 400, json: async () => ({ error: { code: 200, message: 'User cannot receive message requests' } }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ id: 'public_fallback_1' }) }
+    }
+    const rule = {
+      id: 'rule-privacy-fallback',
+      response_content: {
+        check_follow: true,
+        reply_mode: 'both',
+        fallback_public_reply: true,
+        dm_failed_reply: 'Private account hai bhai — @{username} ko follow karke message request allow karo 🔒',
+        message: 'Here is your link',
+      },
+    }
+    const res = await deliverCommentAutomation(db, owner, rule, { id: 'c_priv', text: 'notes', from: { id: '777', username: 'private_kid' } })
+    assert.equal(res.private, 'rejected')
+    assert.equal(res.public, 'sent')
+    assert.equal(calls.length, 2)
+    assert.ok(calls[1].url.endsWith('/c_priv/replies'))
+    assert.equal(calls[1].body.message, 'Private account hai bhai — @studyy.wallah ko follow karke message request allow karo 🔒')
+    const publicEv = [...events.values()].find((ev) => ev.data.action === 'public')
+    assert.equal(publicEv.data.is_fallback, true)
+    assert.equal(publicEv.data.reason_code, 200)
+  }
+
+  // 8. When Meta returns owner checkpoint / token outage (5258005 or 190), do NOT blame the commenter publicly
+  {
+    const { db } = makeDb(owner)
+    calls.length = 0
+    nextMock = () => ({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: { code: 200, error_subcode: 5258005, message: 'API access blocked.' } }),
+    })
+    const rule = {
+      id: 'rule-outage',
+      response_content: {
+        check_follow: false,
+        reply_mode: 'both',
+        fallback_public_reply: true,
+        message: 'Link here',
+      },
+    }
+    const res = await deliverCommentAutomation(db, owner, rule, { id: 'c_outage', text: 'notes', from: { id: '777' } })
+    assert.equal(res.private, 'rejected')
+    assert.equal(res.public, undefined)
+    assert.equal(calls.length, 1, 'must NOT post a public comment blaming user during 5258005 API outage')
+  }
+
+  // 9. When fallback_public_reply is explicitly false, do NOT post public fallback on DM failure
+  {
+    const { db } = makeDb(owner)
+    calls.length = 0
+    nextMock = () => ({ ok: false, status: 400, json: async () => ({ error: { code: 10, message: 'Permission denied' } }) })
+    const rule = {
+      id: 'rule-no-fallback',
+      response_content: {
+        check_follow: false,
+        reply_mode: 'dm_only',
+        fallback_public_reply: false,
+        message: 'DM only text',
+      },
+    }
+    const res = await deliverCommentAutomation(db, owner, rule, { id: 'c_nofb', text: 'notes', from: { id: '777' } })
+    assert.equal(res.private, 'rejected')
+    assert.equal(res.public, undefined)
+    assert.equal(calls.length, 1)
+  }
+
+  console.log('PASS: private reply quick-replies, non-retry on 2534025, error telemetry, template fallbacks, and DM-blocked public fallback')
 }
 
 run().catch((err) => { console.error(err); process.exitCode = 1 })

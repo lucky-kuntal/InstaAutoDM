@@ -44,7 +44,7 @@ export function PostSelector({
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch(`/api/instagram/media?userId=${userId}`)
+      const res = await fetch(`/api/instagram/media?userId=${userId}&limit=50`)
       const json = await res.json()
       if (!res.ok) {
         throw new Error(json.error || "Failed to load Instagram media")
@@ -344,7 +344,7 @@ export function PostSelector({
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2 max-h-[300px] overflow-y-auto pr-1 pb-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5 max-h-[340px] overflow-y-auto pr-1 pb-1">
                   {filteredList.map((item) => {
                     const isSelected = selectedMediaId === item.id
                     return (
@@ -352,7 +352,7 @@ export function PostSelector({
                         key={item.id}
                         type="button"
                         onClick={() => handleSelectPost(item)}
-                        className={`aspect-square rounded-xl border overflow-hidden relative group text-left transition-all duration-150 bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary ${
+                        className={`aspect-[9/14] rounded-xl border overflow-hidden relative group text-left transition-all duration-150 bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-primary ${
                           isSelected
                             ? "border-primary ring-2 ring-primary/40 scale-[0.98]"
                             : "border-border hover:border-foreground/40 hover:scale-[1.01]"

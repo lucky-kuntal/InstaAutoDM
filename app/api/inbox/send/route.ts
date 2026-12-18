@@ -1,17 +1,19 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { getAccountNode, getGraphBaseUrl } from "@/lib/instagram-api"
+import { requireOwnerSession } from "@/lib/owner-auth"
 
 export async function POST(request: NextRequest) {
     try {
-        const body = await request.json()
-        const { userId, recipientId, message, attachment } = body
+        const body = await request.json().catch(() => null)
+        const { userId: rawUserId, recipientId, message, attachment } = body || {}
 
-        if (!userId || !recipientId || (!message && !attachment)) {
+        const auth = await requireOwnerSession(request, typeof rawUserId === "string" ? rawUserId : undefined)
+        if (!auth.ok) return auth.response
+        const { userId, supabase } = auth
+
+        if (!recipientId || (!message && !attachment)) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
         }
-
-        const supabase = await getSupabaseServerClient()
 
         // 1. Get User Access Token
         const { data: user, error: userError } = await supabase

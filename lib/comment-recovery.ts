@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { automationPostIds } from "./automation-posts"
-import { matchCommentAutomation } from "./automation-matching"
+import { isRecoverableCommentRule, matchCommentAutomation } from "./automation-matching"
 import { isOwnComment, type CommentOwner, type InstagramComment } from "./comment-automation"
 import { getAccountNode, getGraphBaseUrl } from "./instagram-api"
 import type { Automation } from "./types"
@@ -38,9 +38,9 @@ export async function getCommentAutomations(db: SupabaseClient, ownerId: string)
 }
 
 export async function getRecoveryPosts(owner: CommentOwner, rules: Automation[]) {
-  const keywordRules = rules.filter((rule) => rule.trigger_type === "keyword")
-  const ids = new Set(keywordRules.flatMap((rule) => automationPostIds(rule.specific_media_id)))
-  if (keywordRules.some((rule) => !automationPostIds(rule.specific_media_id).length)) {
+  const activeCommentRules = rules.filter(isRecoverableCommentRule)
+  const ids = new Set(activeCommentRules.flatMap((rule) => automationPostIds(rule.specific_media_id)))
+  if (activeCommentRules.some((rule) => !automationPostIds(rule.specific_media_id).length)) {
     const accountNode = getAccountNode(owner.access_token, owner.business_account_id || owner.page_id || owner.id)
     const page = await graphPage<{ id: string }>(owner.access_token, `${accountNode}/media`, "id", 12)
     for (const post of page.data) if (/^\d{1,32}$/.test(post.id)) ids.add(post.id)
@@ -63,7 +63,7 @@ export async function findRecoveryComments(
       const age = now - time
       if (!Number.isFinite(age) || age < WEBHOOK_WAIT_MS || age >= PRIVATE_REPLY_WINDOW_MS) continue
       const rule = matchCommentAutomation(rules, postId, comment.text)
-      if (rule?.trigger_type !== "keyword" || (!options.historical && time < Date.parse(rule.created_at))) continue
+      if (!rule || !isRecoverableCommentRule(rule) || (!options.historical && time < Date.parse(rule.created_at))) continue
       comments.set(comment.id, { comment, rule })
     }
     cursor = page.cursor

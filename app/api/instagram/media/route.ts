@@ -1,14 +1,15 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { fetchUserMediaList } from "@/lib/automation-service"
+import { requireOwnerSession } from "@/lib/owner-auth"
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = request.nextUrl.searchParams.get("userId")
+    const auth = await requireOwnerSession(request, request.nextUrl.searchParams.get("userId"))
+    if (!auth.ok) return auth.response
+    const { userId, supabase } = auth
 
-    if (!userId) return NextResponse.json({ error: "Missing userId" }, { status: 400 })
-
-    const supabase = await getSupabaseServerClient()
+    const limitParam = Number(request.nextUrl.searchParams.get("limit"))
+    const limit = Number.isFinite(limitParam) && limitParam >= 1 ? Math.min(limitParam, 50) : 50
 
     const { data: user, error: userError } = await supabase
       .from("users")
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Instagram not connected" }, { status: 401 })
     }
 
-    const normalized = await fetchUserMediaList(user as any, 24)
+    const normalized = await fetchUserMediaList(user as any, limit)
     return NextResponse.json({ data: normalized })
   } catch (error: any) {
     if (error?.name === "TimeoutError") {

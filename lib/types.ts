@@ -42,6 +42,8 @@ export interface ResponseContent {
   reply_mode?: "both" | "dm_only" | "public_only"
   public_replies?: string[]
   include_replies?: boolean
+  fallback_public_reply?: boolean
+  dm_failed_reply?: string
   // Delivery options
   delay_seconds?: number
   typing_indicator?: boolean

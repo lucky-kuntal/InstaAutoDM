@@ -15,6 +15,7 @@ import { bumpUnlockAttempt, clearUnlockAttempts, unlockKey } from "@/lib/unlock-
 import { keywordMatches, matchCommentAutomation, matchStoryAutomation, parseContent } from "@/lib/automation-matching"
 import { COMMENT_OWNER_FIELDS, deliverCommentAutomation, isOwnComment } from "@/lib/comment-automation"
 import { sendAutomationResponse, sendFollowGate, verifyFollowStatus } from "@/lib/automation-response"
+import { isAllowedOwnerId } from "@/lib/owner-auth"
 
 const WEBHOOK_VERIFY_TOKEN = process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN
 const WEBHOOK_OWNER_FIELDS = `${COMMENT_OWNER_FIELDS},groq_auto_reply_enabled,groq_api_key,ai_context,ai_base_url,ai_model`
@@ -146,6 +147,11 @@ export async function POST(request: NextRequest) {
 
       if (!user) {
         console.log(`[webhook] ❌ Could not resolve user for ID ${webhookId}`)
+        continue
+      }
+
+      if (!(await isAllowedOwnerId(supabase, String(user.id)))) {
+        console.warn(`[webhook] Ignoring webhook for non-owner user ${user.id}`)
         continue
       }
 

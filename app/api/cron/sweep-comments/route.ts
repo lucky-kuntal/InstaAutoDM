@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto"
 import { type NextRequest, NextResponse } from "next/server"
 import { parseContent } from "@/lib/automation-matching"
-import { COMMENT_OWNER_FIELDS, deliverCommentAutomation, getCommentDeliveries } from "@/lib/comment-automation"
+import { COMMENT_OWNER_FIELDS, deliverCommentAutomation, getCommentDeliveries, isOwnerApiOutage } from "@/lib/comment-automation"
 import { alreadyRepliedPublicly, findRecoveryComments, getCommentAutomations, getRecoveryPosts } from "@/lib/comment-recovery"
 import { getSupabaseAdmin } from "@/lib/supabase-admin"
 
@@ -46,10 +46,17 @@ export async function POST(request: NextRequest) {
           report.checkedPosts++
           for (const { comment, rule } of candidates) {
             if (!canContinue()) break scanPosts
-            const mode = parseContent(rule.response_content).reply_mode || "both"
+            const content = parseContent(rule.response_content)
+            const mode = content.reply_mode || "both"
             const state = existing.get(comment.id)
             const needsPrivate = mode !== "public_only" && !state?.private
-            const needsPublic = mode !== "dm_only" && !state?.public && (mode === "public_only" || state?.private === "sent" || needsPrivate)
+            const privateFailedByRecipient = (state?.private === "rejected" || state?.private === "uncertain")
+              && !isOwnerApiOutage(state?.privateCode, state?.privateSubcode)
+            const fallbackNeeded = mode !== "public_only" && content.fallback_public_reply !== false && privateFailedByRecipient
+            const needsPublic = !state?.public && (
+              (mode !== "dm_only" && (mode === "public_only" || state?.private === "sent" || needsPrivate))
+              || fallbackNeeded
+            )
             if (!needsPrivate && !needsPublic) continue
 
             report.attempted++

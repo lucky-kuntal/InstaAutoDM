@@ -3,7 +3,7 @@
 import type React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { ArrowUpRight, ChevronLeft, ChevronRight, Home, LifeBuoy, LogOut, MessageCircle, MessagesSquare, Settings2, ChartNoAxesCombined, Zap } from "lucide-react"
+import { ArrowUpRight, ChevronLeft, ChevronRight, Home, Lock, LogOut, MessageCircle, MessagesSquare, Settings2, ChartNoAxesCombined, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ThemeToggle } from "@/components/theme-toggle"
 
@@ -36,9 +36,16 @@ export function Sidebar({ className, username = "creator", profilePic, onLogout,
   return (
     <aside className={cn("flex flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground", className)} {...props}>
       <div className={cn("flex h-20 shrink-0 items-center", collapsed ? "justify-center" : "px-4")}>
-        <Link href="/dashboard" onClick={onNavigate} aria-label="insta-p8 home" className={cn("flex items-center gap-2.5 rounded-lg", !collapsed && "px-2")}>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-sidebar-primary text-[15px] font-semibold tracking-tighter text-sidebar-primary-foreground">p8</span>
-          {!collapsed && <span className="text-base font-semibold tracking-[-0.04em]">insta-p8</span>}
+        <Link href="/dashboard" onClick={onNavigate} aria-label="AutoDM Studio home" className={cn("flex items-center gap-2.5 rounded-lg", !collapsed && "px-2")}>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
+            <Zap className="size-4 fill-current" />
+          </span>
+          {!collapsed && (
+            <span className="flex flex-col leading-none">
+              <span className="text-sm font-semibold tracking-tight">AutoDM Studio</span>
+              <span className="mt-0.5 text-[10px] font-medium text-muted-foreground">Personal Workspace</span>
+            </span>
+          )}
         </Link>
         {!collapsed && onToggle && <button onClick={onToggle} aria-label="Collapse sidebar" title="Collapse sidebar" className="ml-auto flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"><ChevronLeft className="size-4" /></button>}
       </div>
@@ -59,13 +66,14 @@ export function Sidebar({ className, username = "creator", profilePic, onLogout,
 
         <Link href="/dashboard/settings" onClick={onNavigate} aria-current={pathname === "/dashboard/settings" ? "page" : undefined} aria-label={collapsed ? "Preferences" : undefined} title={collapsed ? "Preferences" : undefined} className={itemClass(pathname === "/dashboard/settings")}>
           <Settings2 className="size-[17px] shrink-0" strokeWidth={1.6} aria-hidden="true" />
-          {!collapsed && <span>Preferences</span>}
+          {!collapsed && <span>Preferences &amp; Meta</span>}
         </Link>
-        <a href="https://t.me/instagramautomationp8" target="_blank" rel="noopener noreferrer" aria-label={collapsed ? "Help and support" : undefined} title={collapsed ? "Help and support" : undefined} className={itemClass(false)}>
-          <LifeBuoy className="size-[17px] shrink-0" strokeWidth={1.6} aria-hidden="true" />
-          {!collapsed && <span>Help and support</span>}
-          {!collapsed && <ArrowUpRight className="ml-auto size-3.5 opacity-50" aria-hidden="true" />}
-        </a>
+        {!collapsed && (
+          <div className="mt-2 flex items-center gap-2 rounded-lg border border-sidebar-border/80 bg-sidebar-accent/40 px-3 py-2 text-[11px] text-muted-foreground">
+            <Lock className="size-3.5 shrink-0 text-emerald-500" />
+            <span>Owner-locked mode</span>
+          </div>
+        )}
       </nav>
 
       <div className="shrink-0 p-3">

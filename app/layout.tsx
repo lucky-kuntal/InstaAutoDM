@@ -14,8 +14,8 @@ const oswald = Oswald({
 })
 
 export const metadata: Metadata = {
-  title: "InstaAuto â€” Instagram Automation",
-  description: "Auto-reply to comments, DMs, and stories with keyword triggers.",
+  title: "AutoDM Studio — Personal Instagram Automation",
+  description: "Private Comment-to-DM, Follow Gate, and AI Inbox automation studio.",
   icons: {
     icon: [
       {

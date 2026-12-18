@@ -13,6 +13,7 @@ export function QuickAutomationForm({ userId, initialSource, onSuccess }: {
   onSuccess: (source: Source) => void
 }) {
   const [source, setSource] = useState<Source>(initialSource)
+  const [replyAllComments, setReplyAllComments] = useState(false)
   const [keyword, setKeyword] = useState("")
   const [answer, setAnswer] = useState("")
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null)
@@ -23,7 +24,8 @@ export function QuickAutomationForm({ userId, initialSource, onSuccess }: {
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting.current || !keyword.trim() || !answer.trim()) return
+    const isAll = source === "comment" && replyAllComments
+    if (submitting.current || (!isAll && !keyword.trim()) || !answer.trim()) return
     submitting.current = true
     setSaving(true)
     setError("")
@@ -33,16 +35,20 @@ export function QuickAutomationForm({ userId, initialSource, onSuccess }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId,
-          name: "Reply to " + keyword.trim(),
+          name: isAll ? "Reply to every comment" : "Reply to " + keyword.trim(),
           trigger_source: source,
-          trigger_type: source === "story" ? "reply" : "keyword",
-          trigger_value: keyword.trim(),
-          content: { message: answer.trim(), ...(source === "comment" ? { reply_mode: "dm_only" } : {}) },
+          trigger_type: isAll ? "reply_all" : source === "story" ? "reply" : "keyword",
+          trigger_value: isAll ? "ALL_COMMENTS" : keyword.trim(),
+          content: {
+            message: answer.trim(),
+            ...(source === "comment" ? { reply_mode: "dm_only", fallback_public_reply: true } : {}),
+          },
           specific_media_id: source === "comment" ? selectedMediaId : null,
         }),
       })
       if (!response.ok) throw new Error("Could not save. Please try again.")
       setKeyword("")
+      setReplyAllComments(false)
       setAnswer("")
       setSelectedMediaId(null)
       setSelectedMedia(null)
@@ -98,13 +104,27 @@ export function QuickAutomationForm({ userId, initialSource, onSuccess }: {
 
       <div className="grid sm:grid-cols-[1fr_2fr]">
         <label className="block border-b border-border p-4 sm:border-b-0 sm:border-r">
-          <span className="text-xs font-medium text-muted-foreground">When they say</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">When they say</span>
+            {source === "comment" && (
+              <button
+                type="button"
+                onClick={() => setReplyAllComments((v) => !v)}
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                  replyAllComments ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" : "border-border text-muted-foreground"
+                }`}
+              >
+                {replyAllComments ? "All comments ON" : "All comments?"}
+              </button>
+            )}
+          </div>
           <input
-            required
-            value={keyword}
+            required={!(source === "comment" && replyAllComments)}
+            disabled={source === "comment" && replyAllComments}
+            value={source === "comment" && replyAllComments ? "Every comment (text or emoji)" : keyword}
             onChange={event => setKeyword(event.target.value)}
-            placeholder="e.g. price"
-            className="mt-2 w-full rounded-sm bg-card py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            placeholder="e.g. notes, pdf"
+            className="mt-2 w-full rounded-sm bg-card py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
           />
         </label>
         <label className="block p-4">
@@ -132,7 +152,7 @@ export function QuickAutomationForm({ userId, initialSource, onSuccess }: {
             : "Matches keywords in incoming DMs"}
         </p>
         <button
-          disabled={saving || !keyword.trim() || !answer.trim()}
+          disabled={saving || (!(source === "comment" && replyAllComments) && !keyword.trim()) || !answer.trim()}
           className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >
           {saving && <Loader2 className="size-4 animate-spin" />}

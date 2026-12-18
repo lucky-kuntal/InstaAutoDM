@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect } from "react"
 import { useInstagramSession } from "@/hooks/use-instagram-session"
 import { AutomationList } from "@/components/dashboard/AutomationList"
 import { CreateRuleForm } from "@/components/dashboard/CreateRuleForm"
+import { SystemHealthBanner } from "@/components/dashboard/SystemHealthBanner"
 import { MessageCircle, Send, Sparkles, Zap, Plus, Brain, Loader2 } from "lucide-react"
 import { IceBreakersManager } from "@/components/dashboard/IceBreakersManager"
 import type { Automation } from "@/lib/types"
@@ -11,13 +12,17 @@ import Link from "next/link"
 import { toast } from "sonner"
 
 export default function AutomationsPage() {
-    const { userId, isLoading: isSessionLoading } = useInstagramSession()
+    const { userId, username, profilePic, isLoading: isSessionLoading } = useInstagramSession()
     const [automations, setAutomations] = useState<Automation[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [needsLogin, setNeedsLogin] = useState(false)
     const [activeTab, setActiveTab] = useState<'comment' | 'dm' | 'story'>('comment')
     const [showCreateForm, setShowCreateForm] = useState(false)
     const [editingRule, setEditingRule] = useState<Automation | null>(null)
+    const [preselectedPostIds, setPreselectedPostIds] = useState<string[] | null>(null)
+    const [mediaItems, setMediaItems] = useState<any[]>([])
+    const [loadingMedia, setLoadingMedia] = useState(false)
+
     const [aiEnabled, setAiEnabled] = useState(false)
     const [aiLoading, setAiLoading] = useState(true)
     const [aiToggling, setAiToggling] = useState(false)
@@ -37,6 +42,43 @@ export default function AutomationsPage() {
             .catch(() => {})
             .finally(() => setAiLoading(false))
     }, [userId])
+
+    const fetchMedia = useCallback(async () => {
+        if (!userId) return
+        setLoadingMedia(true)
+        try {
+            const res = await fetch(`/api/instagram/media?userId=${userId}&limit=50`)
+            const json = await res.json()
+            if (res.ok && Array.isArray(json.data)) {
+                setMediaItems(json.data)
+            }
+        } catch {
+            // ignore transient media errors (banner handles Meta status)
+        } finally {
+            setLoadingMedia(false)
+        }
+    }, [userId])
+
+    const fetchAutomations = useCallback(async () => {
+        if (!userId) return
+        try {
+            const res = await fetch(`/api/automations?userId=${userId}`)
+            const data = await res.json()
+            setNeedsLogin(res.status === 401 || res.status === 403)
+            if (res.ok) setAutomations(Array.isArray(data) ? data : [])
+        } catch (err) {
+            console.error("Fetch error:", err)
+        } finally {
+            setIsLoading(false)
+        }
+    }, [userId])
+
+    useEffect(() => {
+        if (userId) {
+            void fetchAutomations()
+            void fetchMedia()
+        }
+    }, [userId, fetchAutomations, fetchMedia])
 
     const handleSaveAiContext = async () => {
         if (aiContextSaving) return
@@ -68,24 +110,6 @@ export default function AutomationsPage() {
         setAiToggling(false)
     }
 
-    const fetchAutomations = useCallback(async () => {
-        if (!userId) return
-        try {
-            const res = await fetch(`/api/automations?userId=${userId}`)
-            const data = await res.json()
-            setNeedsLogin(res.status === 401)
-            if (res.ok) setAutomations(Array.isArray(data) ? data : [])
-        } catch (err) {
-            console.error("Fetch error:", err)
-        } finally {
-            setIsLoading(false)
-        }
-    }, [userId])
-
-    useEffect(() => {
-        if (userId) fetchAutomations()
-    }, [userId, fetchAutomations])
-
     const handleDeleteRule = async (id: string) => {
         const response = await fetch(`/api/automations?id=${id}`, { method: "DELETE" })
         if (!response.ok) {
@@ -95,12 +119,20 @@ export default function AutomationsPage() {
         fetchAutomations()
     }
 
+    const handleCreateForReel = (reelId: string) => {
+        setEditingRule(null)
+        setPreselectedPostIds([reelId])
+        setActiveTab("comment")
+        setShowCreateForm(true)
+        window.scrollTo({ top: 0, behavior: "smooth" })
+    }
+
     if (isSessionLoading) return <div className="flex h-screen items-center justify-center bg-background"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>
-    if (!userId) return <div className="flex h-screen items-center justify-center bg-background text-muted-foreground">Connect Instagram to continue.</div>
+    if (!userId) return <div className="flex h-screen items-center justify-center bg-background text-muted-foreground">Owner authentication required.</div>
     if (needsLogin) return (
         <div className="flex min-h-64 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
-            <p>Sign in to Instagram again to manage automations.</p>
-            <Link className="font-medium underline" href="/">Reconnect Instagram</Link>
+            <p>Session expired. Unlock with your owner PIN to continue.</p>
+            <Link className="font-medium underline" href="/">Unlock Studio</Link>
         </div>
     )
 
@@ -112,27 +144,26 @@ export default function AutomationsPage() {
     }
 
     const tabs = [
-        { key: 'comment' as const, icon: <MessageCircle className="w-4 h-4" />, label: 'Comments', count: counts.comment },
+        { key: 'comment' as const, icon: <MessageCircle className="w-4 h-4" />, label: 'Comments & Reels', count: counts.comment },
         { key: 'dm' as const, icon: <Send className="w-4 h-4" />, label: 'DMs', count: counts.dm },
         { key: 'story' as const, icon: <Sparkles className="w-4 h-4" />, label: 'Stories', count: counts.story },
     ]
 
     return (
-        <div className="min-h-screen bg-background p-5 text-foreground md:p-10">
-            <div className="mx-auto max-w-4xl space-y-6">
+        <div className="min-h-screen bg-background p-5 text-foreground md:p-8 lg:p-10">
+            <div className="mx-auto max-w-6xl space-y-6">
                 {/* Header */}
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-foreground">
                             <Zap className="size-5" />
-                            Automations
+                            Workflow Studio
                         </h1>
                         <p className="mt-1 text-sm text-muted-foreground">
-                            {automations.length} active rule{automations.length !== 1 ? 's' : ''}
+                            {automations.filter(a => a.is_active !== false).length} active workflow{automations.filter(a => a.is_active !== false).length !== 1 ? 's' : ''} · {mediaItems.length} recent reels &amp; posts synced
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
-                        {/* AI Auto-Reply Toggle */}
                         {aiLoading ? (
                             <Loader2 className="size-4 animate-spin text-muted-foreground" />
                         ) : (
@@ -142,7 +173,7 @@ export default function AutomationsPage() {
                                     className="rounded-lg border border-border bg-card p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                                     title="AI Settings"
                                 >
-                                    <Brain className="w-3.5 h-3.5" />
+                                    <Brain className="w-4 h-4" />
                                 </button>
                                 <button
                                     onClick={handleToggleAI}
@@ -159,18 +190,25 @@ export default function AutomationsPage() {
                             </>
                         )}
                         <button
-                            onClick={() => { setEditingRule(null); setShowCreateForm(!showCreateForm) }}
-                            className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors ${
+                            onClick={() => {
+                                setEditingRule(null)
+                                setPreselectedPostIds(null)
+                                setShowCreateForm(!showCreateForm)
+                            }}
+                            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
                                 showCreateForm
                                     ? 'border border-border bg-card text-foreground'
                                     : 'bg-foreground text-background hover:opacity-90'
                             }`}
                         >
                             <Plus className={`w-4 h-4 transition-transform duration-200 ${showCreateForm ? 'rotate-45' : ''}`} />
-                            {showCreateForm ? 'Close' : 'New Rule'}
+                            {showCreateForm ? 'Close Studio' : 'New Workflow'}
                         </button>
                     </div>
                 </div>
+
+                {/* Live Meta & Webhook Health */}
+                <SystemHealthBanner compact />
 
                 {/* AI Context Panel */}
                 {showAiContext && (
@@ -183,7 +221,7 @@ export default function AutomationsPage() {
                         <textarea
                             value={aiContext}
                             onChange={e => setAiContext(e.target.value)}
-                            placeholder={`e.g. This is a fitness coaching account. I sell online training programs (₹2999/mo). My tone is motivating but chill. If someone asks about pricing, tell them to DM for a free consultation. Never promise specific results.`}
+                            placeholder="Describe your account, study material prices, and reply tone..."
                             rows={4}
                             className="w-full resize-none rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-foreground focus:outline-none"
                         />
@@ -210,7 +248,7 @@ export default function AutomationsPage() {
                             }`}
                         >
                             {tab.icon}
-                            <span className="hidden sm:inline">{tab.label}</span>
+                            <span>{tab.label}</span>
                             {tab.count > 0 && (
                                 <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
                                     activeTab === tab.key ? 'bg-muted text-foreground' : 'bg-card text-muted-foreground'
@@ -222,18 +260,28 @@ export default function AutomationsPage() {
                     ))}
                 </div>
 
-                {/* Create Form (Collapsible) */}
+                {/* Studio Builder */}
                 {showCreateForm && (
-                    <div className="animate-in fade-in slide-in-from-top-2 rounded-2xl border border-border bg-card p-5 duration-300 sm:p-7">
+                    <div className="animate-in fade-in slide-in-from-top-2 rounded-2xl border border-border bg-card p-5 duration-300 sm:p-6">
                         <CreateRuleForm
-                            key={editingRule?.id || activeTab}
+                            key={`${editingRule?.id || activeTab}:${preselectedPostIds?.join(",") || "none"}`}
                             userId={userId}
+                            username={username}
+                            profilePic={profilePic}
                             triggerSource={editingRule?.trigger_source || activeTab}
                             editRule={editingRule}
-                            onSuccess={() => {
-                                fetchAutomations()
+                            preselectedPostIds={preselectedPostIds}
+                            initialReels={mediaItems}
+                            onCancel={() => {
                                 setShowCreateForm(false)
                                 setEditingRule(null)
+                                setPreselectedPostIds(null)
+                            }}
+                            onSuccess={() => {
+                                void fetchAutomations()
+                                setShowCreateForm(false)
+                                setEditingRule(null)
+                                setPreselectedPostIds(null)
                             }}
                         />
                     </div>
@@ -246,7 +294,7 @@ export default function AutomationsPage() {
                     </div>
                 )}
 
-                {/* Automation List */}
+                {/* Reel Board / Rules List */}
                 {isLoading ? (
                     <div className="flex items-center justify-center py-16">
                         <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -254,10 +302,20 @@ export default function AutomationsPage() {
                 ) : (
                     <AutomationList
                         automations={filteredAutomations}
+                        triggerSource={activeTab}
                         onDelete={handleDeleteRule}
-                        onEdit={(rule) => { setEditingRule(rule); setShowCreateForm(true); window.scrollTo({ top: 0, behavior: "smooth" }) }}
+                        onEdit={(rule) => {
+                            setPreselectedPostIds(null)
+                            setEditingRule(rule)
+                            setShowCreateForm(true)
+                            window.scrollTo({ top: 0, behavior: "smooth" })
+                        }}
+                        onCreateForReel={handleCreateForReel}
                         onChanged={fetchAutomations}
                         userId={userId}
+                        mediaItems={mediaItems}
+                        loadingMedia={loadingMedia}
+                        onRefreshMedia={fetchMedia}
                     />
                 )}
             </div>

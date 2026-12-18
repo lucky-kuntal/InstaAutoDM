@@ -17,19 +17,40 @@ export function keywordMatches(triggerValue: string, text: string, allowWildcard
   return (triggerValue || "").split(",").map((keyword) => keyword.trim()).filter(Boolean).some((keyword) => {
     if (keyword === "*") return allowWildcard
     const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    return new RegExp(`\\b${escaped}\\b`, "i").test(text)
+    const startsWord = /^[\p{L}\p{N}_]/u.test(keyword)
+    const endsWord = /[\p{L}\p{N}_]$/u.test(keyword)
+    const prefix = startsWord ? "(?<![\\p{L}\\p{N}_])" : ""
+    const suffix = endsWord ? "(?![\\p{L}\\p{N}_])" : ""
+    return new RegExp(`${prefix}${escaped}${suffix}`, "iu").test(text)
   })
+}
+
+export const DEFAULT_FAILED_DM_PUBLIC_REPLY =
+  "DM nahi ja paaya kyunki aapka account private hai ya message requests band hain 🔒 Pehle @{username} ko follow karein aur Message Requests allow karke dobara comment karein 👇"
+
+export function resolveFailedDmReply(template: string | undefined, username: string): string {
+  const raw = typeof template === "string" && template.trim() ? template.trim() : DEFAULT_FAILED_DM_PUBLIC_REPLY
+  return raw.replaceAll("{username}", () => username)
+}
+
+export function isReplyAllCommentRule(rule: Automation) {
+  return rule.trigger_type === "reply_all"
+    || (rule.trigger_type === "keyword" && rule.trigger_value.trim().toUpperCase() === "ALL_COMMENTS")
+}
+
+export function isRecoverableCommentRule(rule: Automation) {
+  return rule.trigger_type === "keyword" || rule.trigger_type === "reply_all"
 }
 
 export function matchCommentAutomation(rules: Automation[], mediaId: string, text: string) {
   const commentRules = rules.filter((rule) => rule.trigger_source === "comment" && rule.is_active !== false)
   const scoped = commentRules.filter((rule) => automationPostIds(rule.specific_media_id).includes(mediaId))
   const global = commentRules.filter((rule) => !automationPostIds(rule.specific_media_id).length)
-  const matchKeyword = (rule: Automation) => rule.trigger_type === "keyword" && keywordMatches(rule.trigger_value, text, false)
-  const matchAny = (rule: Automation) => rule.trigger_type === "keyword" && keywordMatches(rule.trigger_value, text)
+  const matchKeyword = (rule: Automation) => !isReplyAllCommentRule(rule) && rule.trigger_type === "keyword" && keywordMatches(rule.trigger_value, text, false)
+  const matchAny = (rule: Automation) => !isReplyAllCommentRule(rule) && rule.trigger_type === "keyword" && keywordMatches(rule.trigger_value, text)
 
-  return scoped.find((rule) => rule.trigger_type === "reply_all") ?? scoped.find(matchKeyword) ?? scoped.find(matchAny)
-    ?? global.find(matchKeyword) ?? global.find(matchAny) ?? global.find((rule) => rule.trigger_type === "reply_all")
+  return scoped.find(matchKeyword) ?? scoped.find(matchAny) ?? scoped.find(isReplyAllCommentRule)
+    ?? global.find(matchKeyword) ?? global.find(matchAny) ?? global.find(isReplyAllCommentRule)
 }
 
 const REACTION_NAMES: Record<string, string> = {

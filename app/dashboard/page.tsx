@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowRight, Loader2, MessageSquare, Plus } from "lucide-react"
 import { useInstagramSession } from "@/hooks/use-instagram-session"
+import { SystemHealthBanner } from "@/components/dashboard/SystemHealthBanner"
 
 interface DashboardStats {
   metrics: { totalAutomations: number; activeTriggers: number; audienceReached: number; messagesSent: number }
@@ -29,10 +30,14 @@ export default function DashboardPage() {
   const metrics = stats?.metrics
   return (
     <div className="mx-auto w-full max-w-[1440px] px-5 py-8 sm:px-8 sm:py-10 lg:px-12">
-      <header className="flex flex-col justify-between gap-5 pb-9 sm:flex-row sm:items-center">
+      <header className="flex flex-col justify-between gap-5 pb-7 sm:flex-row sm:items-center">
         <div><p className="text-xs text-muted-foreground">Overview</p><h1 className="mt-4 text-[32px] font-medium leading-tight tracking-[-0.045em]">Hey, {username || "creator"}<span className="text-muted-foreground">.</span></h1><p className="mt-2 text-[13px] text-muted-foreground">Here's what's happening with your Instagram.</p></div>
-        <Link href="/dashboard/automations" className="inline-flex h-10 w-fit items-center gap-2 rounded-full bg-primary px-5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"><Plus className="size-3.5" />Create workflow</Link>
+        <Link href="/dashboard/automations" className="inline-flex h-10 w-fit items-center gap-2 rounded-full bg-primary px-5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"><Plus className="size-3.5" />Open Reel Studio</Link>
       </header>
+
+      <div className="mb-7">
+        <SystemHealthBanner />
+      </div>
 
       <section className="grid grid-cols-2 gap-x-8 gap-y-7 border-y border-border py-7 lg:grid-cols-4" aria-label="Account summary">
         <Metric label="Workflows" value={metrics?.totalAutomations ?? 0} />

@@ -1,15 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { getAccountNode, getGraphBaseUrl } from "@/lib/instagram-api"
+import { requireOwnerSession } from "@/lib/owner-auth"
 
 export async function GET(request: NextRequest) {
     try {
         const searchParams = request.nextUrl.searchParams
-        const userId = searchParams.get("userId")
-
-        if (!userId) return NextResponse.json({ error: "Missing userId" }, { status: 400 })
-
-        const supabase = await getSupabaseServerClient()
+        const auth = await requireOwnerSession(request, searchParams.get("userId"))
+        if (!auth.ok) return auth.response
+        const { userId, supabase } = auth
         const { data, error } = await supabase
             .from("ice_breakers")
             .select("*")
@@ -27,14 +25,16 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
     try {
-        const body = await request.json()
-        const { userId, iceBreakers } = body // Array of ice breakers
+        const body = await request.json().catch(() => null)
+        const { userId: rawUserId, iceBreakers } = body || {}
 
-        if (!userId || !Array.isArray(iceBreakers)) {
+        const auth = await requireOwnerSession(request, typeof rawUserId === "string" ? rawUserId : undefined)
+        if (!auth.ok) return auth.response
+        const { userId, supabase } = auth
+
+        if (!Array.isArray(iceBreakers)) {
             return NextResponse.json({ error: "Invalid payload" }, { status: 400 })
         }
-
-        const supabase = await getSupabaseServerClient()
 
         // 1. Update Database (Replace all for simplicity or Upsert)
         // Strategy: Delete all for user and re-insert. Simple and effective for limited list (max 4).

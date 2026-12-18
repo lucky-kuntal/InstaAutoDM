@@ -1,17 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { sendTextDM } from "@/lib/instagram-api"
+import { requireOwnerSession } from "@/lib/owner-auth"
 
 /**
  * POST /api/instagram/send-message
- * Send a DM reply to an Instagram user
- *
- * Request body:
- * {
- *   "user_id": 123456,
- *   "recipient_id": 789012,
- *   "message": "Your reply text here"
- * }
+ * Send a DM reply to an Instagram user (owner-session protected)
  */
 export async function POST(request: NextRequest) {
   try {
@@ -20,15 +13,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 })
     }
 
-    const userId = normalizeId(body.user_id)
+    const requestedUserId = normalizeId(body.user_id)
+    const auth = await requireOwnerSession(request, requestedUserId || undefined)
+    if (!auth.ok) return auth.response
+    const { userId, supabase } = auth
+
     const recipientId = normalizeId(body.recipient_id)
     const message = typeof body.message === "string" ? body.message : ""
 
-    if (!userId || !recipientId || !message.trim()) {
-      return NextResponse.json({ error: "Missing required fields: user_id, recipient_id, message" }, { status: 400 })
+    if (!recipientId || !message.trim()) {
+      return NextResponse.json({ error: "Missing required fields: recipient_id, message" }, { status: 400 })
     }
-
-    const supabase = await getSupabaseServerClient()
 
     // Get user's access token
     const { data: user, error: userError } = await supabase
